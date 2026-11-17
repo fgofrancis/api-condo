@@ -1,0 +1,11 @@
+# SOLO desarrollo local. Nunca uses estos valores en producción.
+app:
+  security:
+    jwt-secret: ZGV2LW9ubHktc2VjcmV0LWRldi1vbmx5LXNlY3JldC0xMjM0NTY3OA==
+    cookie-secure: false
+  bootstrap:
+    tenant-code: demo
+    tenant-name: Residencial Los Almendros
+    admin-email: admin@demo.com
+    admin-password: Cambiar-Esto-123!
+logging.level.com.condo: DEBUG

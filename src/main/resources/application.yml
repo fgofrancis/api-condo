@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: condo-api
+
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://ep-small-term-bd7usxgi-pooler.c-8.us-east-2.aws.neon.tech/condo?sslmode=require&channel_binding=require}
+    username: ${DB_USER:neondb_owner}
+    password: ${DB_PASSWORD:npg_c8ySQwHeJO3B}
+  jpa:
+    open-in-view: false          # imprescindible: la sesión Hibernate debe abrirse DESPUÉS de resolver el tenant
+    hibernate:
+      ddl-auto: validate         # el esquema lo gobierna Flyway
+    properties:
+      hibernate:
+        default_batch_fetch_size: 50
+        jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+  shutdown: graceful
+
+management:
+  endpoints.web.exposure.include: health
+  endpoint.health.show-details: never
+
+app:
+  timezone: ${APP_TIMEZONE:America/Santo_Domingo}
+  security:
+    jwt-secret: ${JWT_SECRET}                 # Base64 de >= 32 bytes. Sin valor por defecto a propósito.
+    issuer: condo-api
+    access-token-ttl: 10m
+    refresh-token-ttl: 7d
+    cookie-secure: ${COOKIE_SECURE:true}
+    allowed-origins: ${ALLOWED_ORIGINS:http://localhost:4200}
+    max-failed-attempts: 5
+    lock-duration: 15m
+  bootstrap:
+    tenant-code: ${BOOTSTRAP_TENANT_CODE:}
+    tenant-name: ${BOOTSTRAP_TENANT_NAME:}
+    admin-email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    admin-name: ${BOOTSTRAP_ADMIN_NAME:Administrador}
+    admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}
