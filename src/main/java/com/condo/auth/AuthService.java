@@ -10,10 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
-import java.util.Base64;
-import java.util.HexFormat;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
+
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -26,24 +24,29 @@ import org.springframework.stereotype.Service;
 @Service
 public class AuthService {
     private static final String GENERIC = "Credenciales inválidas o cuenta bloqueada temporalmente";
+    private static final String EXPIRED = "Sesión expirada";
     private final SecureRandom random = new SecureRandom();
     private final TenantRepository tenants;
     private final UserRepository users;
+
+    private final PlatformAdminRepository platformAdmins;
     private final RefreshTokenRepository refreshTokens;
     private final PasswordEncoder encoder;
     private final JwtEncoder jwtEncoder;
     private final SecurityProperties props;
     private final String dummyHash;
 
-    public AuthService(TenantRepository tenants, UserRepository users, RefreshTokenRepository refreshTokens,
-                       PasswordEncoder encoder, JwtEncoder jwtEncoder, SecurityProperties props) {
-        this.tenants = tenants; this.users = users; this.refreshTokens = refreshTokens;
-        this.encoder = encoder; this.jwtEncoder = jwtEncoder; this.props = props;
-        this.dummyHash = encoder.encode("dummy-password-for-timing");
+    public AuthService(TenantRepository tenants, UserRepository users, PlatformAdminRepository platformAdmins,
+                       RefreshTokenRepository refreshTokens, PasswordEncoder encoder, JwtEncoder jwtEncoder,
+                       SecurityProperties props) {
+        this.tenants = tenants; this.users = users; this.platformAdmins = platformAdmins;
+        this.refreshTokens = refreshTokens; this.encoder = encoder; this.jwtEncoder = jwtEncoder;
+        this.props = props; this.dummyHash = encoder.encode("dummy-password-for-timing");
     }
 
     public record Session(AuthDtos.AuthResponse body, String refreshToken) {}
 
+    // ---------------- Login de usuarios de un condominio ----------------
     public Session login(String tenantCode, String email, String password) {
         Optional<Tenant> tenant = tenants.findByCodeIgnoreCase(tenantCode.trim()).filter(Tenant::isActive);
         if (tenant.isEmpty()) { encoder.matches(password, dummyHash); throw ApiException.unauthorized(GENERIC); }
@@ -63,6 +66,21 @@ public class AuthService {
         } finally {
             TenantContext.clear();
         }
+    }
+
+    // ---------------- Login de administradores de plataforma ----------------
+    public Session platformLogin(String email, String password) {
+        PlatformAdmin admin = platformAdmins.findByEmailIgnoreCase(email.trim()).orElse(null);
+        if (admin == null) { encoder.matches(password, dummyHash); throw ApiException.unauthorized(GENERIC); }
+        Instant now = Instant.now();
+        if (!admin.isEnabled() || admin.isLocked(now)) { encoder.matches(password, dummyHash); throw ApiException.unauthorized(GENERIC); }
+        if (!encoder.matches(password, admin.getPasswordHash())) {
+            admin.registerFailure(props.maxFailedAttempts(), props.lockDuration(), now);
+            platformAdmins.save(admin);
+            throw ApiException.unauthorized(GENERIC);
+        }
+        if (admin.getFailedAttempts() > 0 || admin.getLockedUntil() != null) { admin.resetFailures(); platformAdmins.save(admin); }
+        return issuePlatform(admin);
     }
 
     /** Rotación de refresh token con detección de reutilización: un token ya usado revoca toda la familia. */
@@ -92,6 +110,7 @@ public class AuthService {
         refreshTokens.findByTokenHash(hash(rawToken)).ifPresent(rt -> { rt.setRevoked(true); refreshTokens.save(rt); });
     }
 
+    // ---------------- Emisión de tokens ----------------
     private Session issue(AppUser user, Tenant tenant) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -103,18 +122,42 @@ public class AuthService {
                 .claim("tenant_name", tenant.getName())
                 .claim("roles", List.of(user.getRole().name()))
                 .build();
-        String access = jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
 
+        String refresh = newRefreshToken(user.getId(), tenant.getId(), false, now);
+        var profile = new AuthDtos.Profile(user.getId(), user.getEmail(), user.getFullName(), user.getRole().name(), tenant.getName());
+        return new Session(new AuthDtos.AuthResponse(sign(claims), props.accessTokenTtl().toSeconds(), profile), refresh);
+    }
+
+    /** Token de plataforma: sin tenant_id, con ctx=platform y rol PLATFORM_ADMIN. */
+    private Session issuePlatform(PlatformAdmin admin) {
+        Instant now = Instant.now();
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer(props.issuer()).issuedAt(now).expiresAt(now.plus(props.accessTokenTtl()))
+                .subject(admin.getId().toString())
+                .claim("ctx", "platform")
+                .claim("email", admin.getEmail())
+                .claim("name", admin.getFullName())
+                .claim("tenant_name", "Plataforma")
+                .claim("roles", List.of("PLATFORM_ADMIN"))
+                .build();
+        String refresh = newRefreshToken(admin.getId(), null, true, now);
+        var profile = new AuthDtos.Profile(admin.getId(), admin.getEmail(), admin.getFullName(), "PLATFORM_ADMIN", "Plataforma");
+        return new Session(new AuthDtos.AuthResponse(sign(claims), props.accessTokenTtl().toSeconds(), profile), refresh);
+    }
+
+    private String sign(JwtClaimsSet claims) {
+        return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
+    }
+
+    private String newRefreshToken(UUID userId, UUID tenantId, boolean platform, Instant now) {
         byte[] raw = new byte[32];
         random.nextBytes(raw);
         String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
         RefreshToken rt = new RefreshToken();
-        rt.setUserId(user.getId()); rt.setTenantId(tenant.getId());
+        rt.setUserId(userId); rt.setTenantId(tenantId); rt.setPlatform(platform);
         rt.setTokenHash(hash(refresh)); rt.setExpiresAt(now.plus(props.refreshTokenTtl()));
         refreshTokens.save(rt);
-
-        var profile = new AuthDtos.Profile(user.getId(), user.getEmail(), user.getFullName(), user.getRole().name(), tenant.getName());
-        return new Session(new AuthDtos.AuthResponse(access, props.accessTokenTtl().toSeconds(), profile), refresh);
+        return refresh;
     }
 
     private static String hash(String raw) {

@@ -12,6 +12,9 @@ public class Tenant {
     @Id @GeneratedValue(strategy = GenerationType.UUID) private UUID id;
     @Column(nullable = false, unique = true) private String code;
     @Column(nullable = false) private String name;
+    private String address;
+    @Column(name = "contact_email") private String contactEmail;
+    private String phone;
     private boolean active = true;
     @Column(name = "next_payment_number", nullable = false) private long nextPaymentNumber = 1;
     @Column(name = "created_at", nullable = false) private Instant createdAt = Instant.now();

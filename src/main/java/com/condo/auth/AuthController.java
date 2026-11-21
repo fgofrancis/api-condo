@@ -27,6 +27,11 @@ public class AuthController {
         return respond(auth.login(r.tenantCode(), r.email(), r.password()));
     }
 
+    @PostMapping("/platform/login")
+    public ResponseEntity<AuthDtos.AuthResponse> platformLogin(@Valid @RequestBody AuthDtos.PlatformLoginRequest r) {
+        return respond(auth.platformLogin(r.email(), r.password()));
+    }
+
     @PostMapping("/refresh")
     public ResponseEntity<AuthDtos.AuthResponse> refresh(HttpServletRequest req) {
         requireXhr(req);

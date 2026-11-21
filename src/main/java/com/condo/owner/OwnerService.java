@@ -17,7 +17,7 @@ public class OwnerService {
         return "%" + s + "%";
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true) // Voy a leer datos, no voy a modificarlos
     public Page<OwnerDtos.Response> list(String q, Pageable pageable) {
         return repo.search(like(q), pageable).map(OwnerDtos.Response::of);
     }
@@ -25,7 +25,7 @@ public class OwnerService {
     @Transactional(readOnly = true)
     public OwnerDtos.Response get(UUID id) { return OwnerDtos.Response.of(load(id)); }
 
-    @Transactional
+    @Transactional //Todo lo que haga está en un bloque Begin - commit o rollback
     public OwnerDtos.Response create(OwnerDtos.Request r) {
         if (repo.existsByDocumentIdIgnoreCase(r.documentId().trim()))
             throw ApiException.conflict("Ya existe un propietario con ese documento");

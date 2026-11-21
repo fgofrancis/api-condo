@@ -42,9 +42,13 @@ public class SecurityConfig {
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/login","/api/auth/platform/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
                 .requestMatchers("/actuator/health").permitAll()
-                .anyRequest().authenticated())
+                .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+                // Separación estricta de mundos: la plataforma solo opera /api/platform; los usuarios de un
+               // condominio nunca llegan a /api/platform y la plataforma nunca lee datos de un condominio.
+                .requestMatchers("/api/platform/**").hasRole("PLATFORM_ADMIN")
+                .anyRequest().hasAnyRole("ADMIN", "TREASURER", "VIEWER"))
             .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(jwtConverter())))
             .addFilterAfter(new TenantFilter(), BearerTokenAuthenticationFilter.class)
             .headers(h -> h
@@ -78,9 +82,9 @@ public class SecurityConfig {
         NimbusJwtDecoder d = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
         d.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 JwtValidators.createDefaultWithIssuer(p.issuer()),   // firma, exp, nbf, issuer
-                jwt -> jwt.getClaimAsString("tenant_id") == null
+                jwt -> jwt.getClaimAsString("tenant_id") == null && !"platform".equals(jwt.getClaimAsString("ctx"))
                         ? org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.failure(
-                            new org.springframework.security.oauth2.core.OAuth2Error("invalid_token", "tenant_id ausente", null))
+                        new org.springframework.security.oauth2.core.OAuth2Error("invalid_token", "tenant_id ausente", null))
                         : org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.success()));
         return d;
     }

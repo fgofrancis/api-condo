@@ -50,3 +50,6 @@ app:
     admin-email: ${BOOTSTRAP_ADMIN_EMAIL:}
     admin-name: ${BOOTSTRAP_ADMIN_NAME:Administrador}
     admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+    platform-email: ${BOOTSTRAP_PLATFORM_EMAIL:}
+    platform-name: ${BOOTSTRAP_PLATFORM_NAME:Administrador de plataforma}
+    platform-password: ${BOOTSTRAP_PLATFORM_PASSWORD:}

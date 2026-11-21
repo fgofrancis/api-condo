@@ -8,4 +8,6 @@ app:
     tenant-name: Residencial Los Almendros
     admin-email: admin@demo.com
     admin-password: Cambiar-Esto-123!
+    platform-email: platform@condo.local
+    platform-password: Plataforma-Dev-123!
 logging.level.com.condo: DEBUG

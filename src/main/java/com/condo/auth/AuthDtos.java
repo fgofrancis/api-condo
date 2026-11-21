@@ -10,6 +10,11 @@ public final class AuthDtos {
             @NotBlank @Size(max = 40) String tenantCode,
             @NotBlank @Size(max = 160) String email,
             @NotBlank @Size(max = 128) String password) {}
+
+    public record PlatformLoginRequest(
+            @NotBlank @Size(max = 160) String email,
+            @NotBlank @Size(max = 128) String password) {}
+
     public record Profile(UUID id, String email, String fullName, String role, String tenantName) {}
     public record AuthResponse(String accessToken, long expiresIn, Profile user) {}
 }

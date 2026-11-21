@@ -14,6 +14,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Fija el tenant EXCLUSIVAMENTE a partir del claim firmado "tenant_id" del JWT ya validado.
+ * Los tokens de plataforma no llevan tenant_id (el decoder garantiza que solo ellos pueden omitirlo).
  * Nunca se acepta el tenant desde cabeceras, query params ni body.
  * No es @Component a propósito: se registra solo dentro de la cadena de Spring Security.
  */
@@ -24,11 +25,14 @@ public class TenantFilter extends OncePerRequestFilter {
         try {
             Authentication a = SecurityContextHolder.getContext().getAuthentication();
             if (a instanceof JwtAuthenticationToken jwt) {
-                try {
-                    TenantContext.set(UUID.fromString(jwt.getToken().getClaimAsString("tenant_id")));
-                } catch (RuntimeException e) {
-                    res.sendError(HttpServletResponse.SC_UNAUTHORIZED);
-                    return;
+                String tenant = jwt.getToken().getClaimAsString("tenant_id");
+                if (tenant != null){
+                    try {
+                        TenantContext.set(UUID.fromString(jwt.getToken().getClaimAsString("tenant_id")));
+                    } catch (RuntimeException e) {
+                        res.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+                        return;
+                    }
                 }
             }
             chain.doFilter(req, res);
