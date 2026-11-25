@@ -16,6 +16,8 @@ spring:
     properties:
       hibernate:
         default_batch_fetch_size: 50
+        jdbc.batch_size: 50
+        order_inserts: true
         jdbc.time_zone: UTC
   flyway:
     enabled: true

@@ -15,6 +15,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /** Respuestas RFC 7807. Nunca se filtran trazas ni detalles internos al cliente. */
 @RestControllerAdvice
@@ -41,6 +42,9 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler({ConstraintViolationException.class, HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     ProblemDetail badRequest(Exception e) { return problem(HttpStatus.BAD_REQUEST, "Solicitud inválida"); }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ProblemDetail tooLarge(MaxUploadSizeExceededException e) { return problem(HttpStatus.PAYLOAD_TOO_LARGE, "El archivo excede el tamaño máximo (5 MB)"); }
 
     @ExceptionHandler(AccessDeniedException.class)
     ProblemDetail denied(AccessDeniedException e) { return problem(HttpStatus.FORBIDDEN, "No tienes permiso para esta acción"); }
