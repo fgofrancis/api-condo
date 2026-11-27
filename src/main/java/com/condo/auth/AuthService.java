@@ -12,6 +12,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.*;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Service;
  * Deliberadamente SIN @Transactional a nivel de clase: el tenant debe quedar fijado en TenantContext
  * antes de que Hibernate abra la sesión que consulta usuarios (cada llamada a repositorio abre la suya).
  */
+@Slf4j // para poner msg de log
 @Service
 public class AuthService {
     private static final String GENERIC = "Credenciales inválidas o cuenta bloqueada temporalmente";
@@ -48,19 +50,78 @@ public class AuthService {
 
     // ---------------- Login de usuarios de un condominio ----------------
     public Session login(String tenantCode, String email, String password) {
+
+        log.info("Intento login tenantCode={} email={}",
+                tenantCode, email);
+
         Optional<Tenant> tenant = tenants.findByCodeIgnoreCase(tenantCode.trim()).filter(Tenant::isActive);
-        if (tenant.isEmpty()) { encoder.matches(password, dummyHash); throw ApiException.unauthorized(GENERIC); }
+
+        if (tenant.isEmpty()) {
+            log.warn("Tenant no encontrado o inactivo. tenantCode={}",
+                    tenantCode);
+
+            encoder.matches(password, dummyHash);
+            throw ApiException.unauthorized(GENERIC);
+        }
+
+        log.info("Tenant encontrado. id={} code={}",
+                tenant.get().getId(),
+                tenant.get().getCode());
+
         TenantContext.set(tenant.get().getId());
         try {
             AppUser user = users.findByEmailIgnoreCase(email.trim()).orElse(null);
-            if (user == null) { encoder.matches(password, dummyHash); throw ApiException.unauthorized(GENERIC); }
+
+            log.info("Usuario encontrado={}", user != null);
+
+            if (user == null) {
+                log.warn(
+                        "Usuario no encontrado para tenant={} email={}",
+                        tenant.get().getCode(),
+                        email);
+
+                encoder.matches(password, dummyHash);
+                throw ApiException.unauthorized(GENERIC);
+            }
+
             Instant now = Instant.now();
+            log.info(
+                    "Usuario={} enabled={} failedAttempts={} lockedUntil={}",
+                    user.getEmail(),
+                    user.isEnabled(),
+                    user.getFailedAttempts(),
+                    user.getLockedUntil());
+
             if (!user.isEnabled() || user.isLocked(now)) { encoder.matches(password, dummyHash); throw ApiException.unauthorized(GENERIC); }
+
             if (!encoder.matches(password, user.getPasswordHash())) {
                 user.registerFailure(props.maxFailedAttempts(), props.lockDuration(), now);
                 users.save(user);
                 throw ApiException.unauthorized(GENERIC);
             }
+//            boolean passwordMatch =
+//                    encoder.matches(
+//                            password,
+//                            user.getPasswordHash());
+//            log.info(
+//                    "Password match para {} = {}",
+//                    user.getEmail(),
+//                    passwordMatch);
+//            if (!passwordMatch) {
+//                log.warn(
+//                        "Password incorrecta para usuario={}",
+//                        user.getEmail());
+//
+//                user.registerFailure(
+//                        props.maxFailedAttempts(),
+//                        props.lockDuration(),
+//                        now);
+//
+//                users.save(user);
+//
+//                throw ApiException.unauthorized(GENERIC);
+//            }
+
             if (user.getFailedAttempts() > 0 || user.getLockedUntil() != null) { user.resetFailures(); users.save(user); }
             return issue(user, tenant.get());
         } finally {
