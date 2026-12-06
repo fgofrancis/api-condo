@@ -3,8 +3,11 @@ package com.condo.fee;
 import com.condo.apartment.Apartment;
 import com.condo.apartment.ApartmentRepository;
 import com.condo.common.ApiException;
+import com.condo.common.CurrentUser;
 import jakarta.persistence.criteria.Predicate;
+import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 import org.springframework.data.domain.Page;
@@ -19,19 +22,21 @@ public class FeeService {
     private final FeeRepository fees;
     private final ApartmentRepository apartments;
     private final Clock clock;
+    private final FeeCreditApplier creditApplier;
 
-    public FeeService(FeeRepository fees, ApartmentRepository apartments, Clock clock) {
-        this.fees = fees; this.apartments = apartments; this.clock = clock;
+    public FeeService(FeeRepository fees, ApartmentRepository apartments, Clock clock, FeeCreditApplier creditApplier) {
+        this.fees = fees; this.apartments = apartments; this.clock = clock; this.creditApplier = creditApplier;
     }
 
     @Transactional(readOnly = true)
-    public Page<FeeDtos.Response> list(String period, UUID apartmentId, FeeStatus status, boolean overdueOnly, Pageable pageable) {
+    public Page<FeeDtos.Response> list(String period, UUID apartmentId, FeeStatus status, FeeKind kind, boolean overdueOnly, Pageable pageable) {
         LocalDate today = LocalDate.now(clock);
         Specification<Fee> spec = (root, q, cb) -> {
             List<Predicate> ps = new ArrayList<>();
             if (period != null && !period.isBlank()) ps.add(cb.equal(root.get("period"), period));
             if (apartmentId != null) ps.add(cb.equal(root.get("apartment").get("id"), apartmentId));
             if (status != null) ps.add(cb.equal(root.get("status"), status));
+            if (kind != null) ps.add(cb.equal(root.get("kind"), kind));
             if (overdueOnly) {
                 ps.add(root.get("status").in(FeeStatus.PENDING, FeeStatus.PARTIAL));
                 ps.add(cb.lessThan(root.get("dueDate"), today));
@@ -50,7 +55,7 @@ public class FeeService {
         for (Apartment a : apartments.findBillable()) {
             if (already.contains(a.getId())) { skipped++; continue; }
             fees.save(newFee(a, r.period(), concept, a.getFeeAmount(), r.dueDate()));
-            refreshBalance(a);
+            afterFeesCreated(a);   // aplica el saldo a favor (si hay) y recalcula el saldo
             created++;
         }
         return new FeeDtos.GenerateResult(created, skipped);
@@ -62,7 +67,7 @@ public class FeeService {
         if (fees.existsByApartmentIdAndPeriodAndConceptIgnoreCase(a.getId(), r.period(), r.concept().trim()))
             throw ApiException.conflict("Ya existe esa cuota para el apartamento y periodo");
         Fee f = fees.save(newFee(a, r.period(), r.concept().trim(), r.amount(), r.dueDate()));
-        refreshBalance(a);
+        afterFeesCreated(a);
         return FeeDtos.Response.of(f, LocalDate.now(clock));
     }
 
@@ -74,13 +79,27 @@ public class FeeService {
         refreshBalance(a);
     }
 
+    /** Condona un recargo por mora (solo ADMIN, con motivo). Queda registrado quién, cuándo y por qué. */
+    @Transactional
+    public void waive(UUID id, String reason) {
+        Fee f = fees.findOneById(id).orElseThrow(() -> ApiException.notFound("Cuota"));
+        Apartment a = apartments.lockById(f.getApartment().getId()).orElseThrow();
+        f.waive(reason.trim(), CurrentUser.emailOrSystem(), Instant.now(clock));
+        refreshBalance(a);
+    }
+
+    /** Llamar tras crear cuotas de un apartamento: aplica el saldo a favor y deja saldo y crédito consistentes. */
+    public void afterFeesCreated(Apartment a) {
+        creditApplier.applyCredit(a);
+    }
+
     /** Recalcula el saldo desde las cuotas (no incrementa), para que nunca se desfase. */
     public void refreshBalance(Apartment a) {
         fees.flush();
         a.setBalance(fees.pendingTotal(a.getId()));
     }
 
-    private Fee newFee(Apartment a, String period, String concept, java.math.BigDecimal amount, LocalDate due) {
+    private Fee newFee(Apartment a, String period, String concept, BigDecimal amount, LocalDate due) {
         Fee f = new Fee();
         f.setApartment(a); f.setPeriod(period); f.setConcept(concept); f.setAmount(amount); f.setDueDate(due);
         return f;

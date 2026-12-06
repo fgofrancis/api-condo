@@ -49,7 +49,8 @@ public class StatementService {
         List<Fee> feeList = fees.findActiveByApartment(apartmentId);
         BigDecimal overdue = BigDecimal.ZERO;
         for (Fee f : feeList) {
-            raws.add(new Raw(f.getDueDate(), 0, f.getCreatedAt(), Type.FEE, f.getConcept() + " " + f.getPeriod(), f.getPeriod(), f.getAmount(), BigDecimal.ZERO));
+            boolean late = f.getKind() == com.condo.fee.FeeKind.LATE_FEE;
+            raws.add(new Raw(f.getDueDate(), 0, f.getCreatedAt(), late ? Type.LATE_FEE : Type.FEE, late ? f.getConcept() : f.getConcept() + " " + f.getPeriod(), f.getPeriod(), f.getAmount(), BigDecimal.ZERO));
             if (f.getDueDate().isBefore(today)) overdue = overdue.add(f.remaining());
         }
         for (Payment p : payments.findByApartment(apartmentId)) {
@@ -74,7 +75,7 @@ public class StatementService {
         BigDecimal closing = opening.add(debits).subtract(credits);
         var owner = a.getOwner();
         return new Statement(
-                new ApartmentInfo(a.getId(), a.getCode(), a.getDescription(), a.getFeeAmount(), a.getBalance()),
+                new ApartmentInfo(a.getId(), a.getCode(), a.getDescription(), a.getFeeAmount(), a.getBalance(), a.getCreditBalance()),
                 new OwnerInfo(owner.getId(), owner.getFullName(), owner.getDocumentId(), owner.getEmail(), owner.getPhone()),
                 from, to, Instant.now(clock), opening, debits, credits, closing, overdue, out);
     }

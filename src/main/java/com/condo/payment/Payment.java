@@ -26,6 +26,11 @@ public class Payment extends TenantEntity {
     @Column(name = "cancelled_by") private String cancelledBy;
     @Column(name = "cancel_reason") private String cancelReason;
 
+    /** Parte del pago que excedió las cuotas pendientes y quedó como saldo a favor. */
+    @Column(name = "credit_amount", nullable = false, precision = 14, scale = 2) private BigDecimal creditAmount = BigDecimal.ZERO;
+    /** Parte de ese saldo a favor que aún no se ha aplicado a cuotas nuevas. */
+    @Column(name = "credit_remaining", nullable = false, precision = 14, scale = 2) private BigDecimal creditRemaining = BigDecimal.ZERO;
+
     @OneToMany(mappedBy = "payment", cascade = CascadeType.ALL)
     private List<PaymentAllocation> allocations = new ArrayList<>();
 
@@ -36,5 +41,6 @@ public class Payment extends TenantEntity {
         if (status == PaymentStatus.CANCELLED) throw ApiException.business("El pago ya está anulado");
         status = PaymentStatus.CANCELLED;
         cancelReason = reason; cancelledBy = by; cancelledAt = at;
+        creditRemaining = BigDecimal.ZERO;   // un pago anulado ya no aporta saldo a favor
     }
 }

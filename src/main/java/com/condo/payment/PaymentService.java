@@ -30,13 +30,14 @@ public class PaymentService {
     private final ApartmentRepository apartments;
     private final FeeRepository fees;
     private final FeeService feeService;
+    private final CreditService creditService;
     private final TenantRepository tenants;
     private final Clock clock;
 
     public PaymentService(PaymentRepository payments, ApartmentRepository apartments, FeeRepository fees,
-                          FeeService feeService, TenantRepository tenants, Clock clock) {
+                          FeeService feeService, CreditService creditService, TenantRepository tenants, Clock clock) {
         this.payments = payments; this.apartments = apartments; this.fees = fees;
-        this.feeService = feeService; this.tenants = tenants; this.clock = clock;
+        this.feeService = feeService; this.creditService = creditService; this.tenants = tenants; this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -66,9 +67,10 @@ public class PaymentService {
 
         List<Fee> payable = fees.findPayable(apt.getId());
         BigDecimal pending = payable.stream().map(Fee::remaining).reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (pending.signum() == 0) throw ApiException.business("El apartamento no tiene cuotas pendientes");
-        if (r.amount().compareTo(pending) > 0)
-            throw ApiException.business("El monto excede el saldo pendiente (" + pending.toPlainString() + ")");
+        BigDecimal excess = r.amount().subtract(pending).max(BigDecimal.ZERO);
+        if (excess.signum() > 0 && !r.allowCredit())
+            throw ApiException.business("El monto excede el saldo pendiente (" + pending.toPlainString() + "). Confirma que el excedente ("
+                    + excess.toPlainString() + ") quedará como saldo a favor.");
 
         Tenant tenant = tenants.lockById(TenantContext.require()).orElseThrow();   // consecutivo de recibos sin huecos ni duplicados
         Payment p = new Payment();
@@ -88,8 +90,11 @@ public class PaymentService {
             p.getAllocations().add(al);
             left = left.subtract(applied);
         }
+        p.setCreditAmount(left);          // lo que no cubrió cuotas queda como saldo a favor
+        p.setCreditRemaining(left);
         payments.save(p);
         feeService.refreshBalance(apt);
+        creditService.refreshCredit(apt);
         return PaymentDtos.Response.of(p);
     }
 
@@ -99,9 +104,18 @@ public class PaymentService {
         Payment p = payments.findOneById(id).orElseThrow(() -> ApiException.notFound("Pago"));
         Apartment apt = apartments.lockById(p.getApartment().getId()).orElseThrow();
         p.cancel(reason.trim(), CurrentUser.emailOrSystem(), Instant.now(clock));
-        for (PaymentAllocation al : p.getAllocations()) al.getFee().reversePayment(al.getAmount());
+        for (PaymentAllocation al : p.getAllocations()) al.getFee().reversePayment(al.getAmount());   // incluye lo que consumió el crédito
         feeService.refreshBalance(apt);
+        creditService.refreshCredit(apt);
         return PaymentDtos.Response.of(p);
+    }
+
+    /** Aplica manualmente el saldo a favor de un apartamento a sus cuotas pendientes (útil para regularizar casos previos). */
+    @Transactional
+    public PaymentDtos.CreditResult applyCredit(UUID apartmentId) {
+        Apartment apt = apartments.lockById(apartmentId).orElseThrow(() -> ApiException.notFound("Apartamento"));
+        BigDecimal applied = creditService.applyCredit(apt);
+        return new PaymentDtos.CreditResult(applied, apt.getBalance(), apt.getCreditBalance());
     }
 
     private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }

@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+
 @RestController
 @RequestMapping("/api/payments")
 public class PaymentController {
@@ -32,6 +33,9 @@ public class PaymentController {
 
     @PostMapping @ResponseStatus(HttpStatus.CREATED) @PreAuthorize("hasAnyRole('ADMIN','TREASURER')")
     public PaymentDtos.Response register(@Valid @RequestBody PaymentDtos.RegisterRequest r) { return service.register(r); }
+
+    @PostMapping("/credit/apply/{apartmentId}") @PreAuthorize("hasAnyRole('ADMIN','TREASURER')")
+    public PaymentDtos.CreditResult applyCredit(@PathVariable UUID apartmentId) { return service.applyCredit(apartmentId); }
 
     /** Anular es una acción sensible: solo ADMIN, con motivo obligatorio. */
     @PostMapping("/{id}/cancel") @PreAuthorize("hasRole('ADMIN')")

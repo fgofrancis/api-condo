@@ -27,7 +27,7 @@ public class ApartmentService {
 
     @Transactional(readOnly = true)
     public ApartmentDtos.Summary summary() {
-        return new ApartmentDtos.Summary(repo.countByActiveTrue(), repo.countByBalanceGreaterThan(java.math.BigDecimal.ZERO), repo.totalBalance());
+        return new ApartmentDtos.Summary(repo.countByActiveTrue(), repo.countByBalanceGreaterThan(java.math.BigDecimal.ZERO), repo.totalBalance(), repo.totalCredit());
     }
 
     @Transactional

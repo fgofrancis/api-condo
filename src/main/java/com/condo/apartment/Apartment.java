@@ -16,5 +16,7 @@ public class Apartment extends TenantEntity {
     @Column(name = "fee_amount", nullable = false, precision = 14, scale = 2) private BigDecimal feeAmount;
     /** Saldo adeudado = suma de lo pendiente de todas las cuotas vigentes. Lo mantiene FeeService.refreshBalance. */
     @Column(nullable = false, precision = 14, scale = 2) private BigDecimal balance = BigDecimal.ZERO;
+    /** Saldo a favor (pagos adelantados aún sin aplicar). Lo mantiene CreditService. */
+    @Column(name = "credit_balance", nullable = false, precision = 14, scale = 2) private BigDecimal creditBalance = BigDecimal.ZERO;
     private boolean active = true;
 }

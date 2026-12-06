@@ -28,7 +28,7 @@ public interface ApartmentRepository extends ScopedRepository<Apartment> {
     @Query("select a from Apartment a where a.id = :id")
     Optional<Apartment> lockById(@Param("id") UUID id);
 
-    @EntityGraph(attributePaths = "owner")
+    @EntityGraph(attributePaths = "owner") // resuelve el problema n+1
     @Query("select a from Apartment a where a.id = :id")
     Optional<Apartment> findWithOwner(@Param("id") UUID id);
 
@@ -40,6 +40,10 @@ public interface ApartmentRepository extends ScopedRepository<Apartment> {
     long countByActiveTrue();
     long countByBalanceGreaterThan(BigDecimal value);
 
+    // coalesce : si la suma es null entonces devuelve 0
     @Query("select coalesce(sum(a.balance), 0) from Apartment a")
     BigDecimal totalBalance();
+
+    @Query("select coalesce(sum(a.creditBalance), 0) from Apartment a")
+    BigDecimal totalCredit();
 }
