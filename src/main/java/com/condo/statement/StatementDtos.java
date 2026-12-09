@@ -8,7 +8,7 @@ import java.util.UUID;
 
 public final class StatementDtos {
     private StatementDtos() {}
-    public enum Type { FEE, LATE_FEE, PAYMENT, PAYMENT_VOID }
+    public enum Type { FEE, EXTRA, LATE_FEE, PAYMENT, PAYMENT_VOID }
     public record Movement(LocalDate date, Type type, String description, String reference,
                            BigDecimal debit, BigDecimal credit, BigDecimal balance) {}
     public record ApartmentInfo(UUID id, String code, String description, BigDecimal feeAmount, BigDecimal currentBalance, BigDecimal creditBalance) {}

@@ -87,7 +87,7 @@ public class LateFeeService {
             Apartment a = apartments.lockById(entry.getKey()).orElseThrow();
             for (Planned p : entry.getValue()) {
                 Fee f = new Fee();
-                f.setApartment(a); f.setKind(FeeKind.LATE_FEE); f.setSourceFeeId(p.source().getId());
+                f.setApartment(a); f.setKind(FeeKind.LATE_FEE); f.setLateFeeApplies(false); f.setSourceFeeId(p.source().getId());
                 f.setPeriod(plan.period()); f.setConcept(concept(p.source()));
                 f.setAmount(p.amount()); f.setDueDate(plan.asOf());
                 fees.save(f);

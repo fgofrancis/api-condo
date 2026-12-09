@@ -19,11 +19,11 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
 /**
  * Libro mayor del apartamento: cuota = débito (en su fecha de vencimiento), pago = crédito (en su fecha),
  * anulación = débito de reverso (en la fecha de anulación). Así el saldo corrido siempre cuadra con el
  * saldo del apartamento y la anulación queda visible en el estado de cuenta.
+ * El saldo corrido puede quedar NEGATIVO: es el saldo a favor (pagos adelantados aún no aplicados).
  */
 @Service
 public class StatementService {
@@ -50,7 +50,7 @@ public class StatementService {
         BigDecimal overdue = BigDecimal.ZERO;
         for (Fee f : feeList) {
             boolean late = f.getKind() == com.condo.fee.FeeKind.LATE_FEE;
-            raws.add(new Raw(f.getDueDate(), 0, f.getCreatedAt(), late ? Type.LATE_FEE : Type.FEE, late ? f.getConcept() : f.getConcept() + " " + f.getPeriod(), f.getPeriod(), f.getAmount(), BigDecimal.ZERO));
+            raws.add(new Raw(f.getDueDate(), 0, f.getCreatedAt(), late ? Type.LATE_FEE : f.getKind() == com.condo.fee.FeeKind.EXTRA ? Type.EXTRA : Type.FEE, late ? f.getConcept() : f.getConcept() + " " + f.getPeriod(), f.getPeriod(), f.getAmount(), BigDecimal.ZERO));
             if (f.getDueDate().isBefore(today)) overdue = overdue.add(f.remaining());
         }
         for (Payment p : payments.findByApartment(apartmentId)) {

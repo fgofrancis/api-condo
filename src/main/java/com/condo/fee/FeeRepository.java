@@ -40,7 +40,7 @@ public interface FeeRepository extends ScopedRepository<Fee>, JpaSpecificationEx
     @EntityGraph(attributePaths = {"apartment", "apartment.owner"})
     @Query("""
            select f from Fee f
-           where f.kind = com.condo.fee.FeeKind.REGULAR
+           where f.lateFeeApplies = true and f.kind in (com.condo.fee.FeeKind.REGULAR, com.condo.fee.FeeKind.EXTRA)
              and f.status in (com.condo.fee.FeeStatus.PENDING, com.condo.fee.FeeStatus.PARTIAL)
              and f.dueDate < :threshold and f.apartment.active = true
            order by f.apartment.code, f.dueDate
@@ -51,13 +51,33 @@ public interface FeeRepository extends ScopedRepository<Fee>, JpaSpecificationEx
     @Query("select f.apartment.id, f.concept from Fee f where f.kind = com.condo.fee.FeeKind.LATE_FEE and f.period = :period")
     List<Object[]> lateKeys(@Param("period") String period);
 
-    /** Total de recargos vigentes (no annulars) por cuota de origen, para aplicar el tope. */
+    /** Total de recargos vigentes (no anulados) por cuota de origen, para aplicar el tope. */
     @Query("select f.sourceFeeId, coalesce(sum(f.amount), 0) from Fee f where f.kind = com.condo.fee.FeeKind.LATE_FEE and f.status <> com.condo.fee.FeeStatus.CANCELLED group by f.sourceFeeId")
     List<Object[]> lateTotals();
 
     /** Cuotas que ya tuvieron algún recargo (incluso condonado): el recargo fijo se cobra una sola vez. */
     @Query("select distinct f.sourceFeeId from Fee f where f.kind = com.condo.fee.FeeKind.LATE_FEE")
     List<UUID> lateSources();
+
+    // ---- Cuotas extraordinarias (aportes) ----
+    /** Facturado y cobrado por aporte (sin cuotas anuladas). */
+    @Query("select f.levyId, coalesce(sum(f.amount), 0), coalesce(sum(f.paidAmount), 0) from Fee f where f.levyId in :ids and f.status <> com.condo.fee.FeeStatus.CANCELLED group by f.levyId")
+    List<Object[]> levyTotals(@Param("ids") java.util.Collection<UUID> ids);
+
+    /** Detalle por apartamento de un aporte: (id, código, propietario, asignado, pagado). */
+    @Query("""
+           select a.id, a.code, o.fullName, coalesce(sum(f.amount), 0), coalesce(sum(f.paidAmount), 0)
+           from Fee f join f.apartment a join a.owner o
+           where f.levyId = :id and f.status <> com.condo.fee.FeeStatus.CANCELLED
+           group by a.id, a.code, o.fullName order by a.code
+           """)
+    List<Object[]> levyByApartment(@Param("id") UUID levyId);
+
+    @Query("select count(f) from Fee f where f.levyId = :id and f.paidAmount > 0")
+    long countPaidByLevy(@Param("id") UUID levyId);
+
+    @Query("select f from Fee f where f.levyId = :id and f.status <> com.condo.fee.FeeStatus.CANCELLED")
+    List<Fee> findActiveByLevy(@Param("id") UUID levyId);
 
     boolean existsByApartmentIdAndPeriodAndConceptIgnoreCase(UUID apartmentId, String period, String concept);
 }

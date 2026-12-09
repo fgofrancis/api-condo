@@ -12,6 +12,7 @@ import java.util.UUID;
 import lombok.Getter;
 import lombok.Setter;
 
+
 @Entity @Table(name = "fees") @Getter @Setter
 public class Fee extends TenantEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "apartment_id") private Apartment apartment;
@@ -28,6 +29,10 @@ public class Fee extends TenantEntity {
     @Column(name = "waive_reason") private String waiveReason;
     @Column(name = "waived_by") private String waivedBy;
     @Column(name = "waived_at") private Instant waivedAt;
+    /** Para cuotas extraordinarias: el aporte (Levy) que las originó. */
+    @Column(name = "levy_id") private UUID levyId;
+    /** Si esta cuota puede generar recargo por mora (REGULAR: sí; EXTRA: según el aporte; OPENING/LATE_FEE: no). */
+    @Column(name = "late_fee_applies", nullable = false) private boolean lateFeeApplies = true;
 
     public BigDecimal remaining() { return amount.subtract(paidAmount); }
 

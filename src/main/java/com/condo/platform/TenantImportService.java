@@ -29,6 +29,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
+
 /**
  * Carga inicial de un condominio desde Excel, en dos pasos: validar (sin escribir) e importar (todo o nada).
  * El servidor SIEMPRE vuelve a validar al importar: nunca confía en una validación previa del cliente.
@@ -98,7 +99,7 @@ public class TenantImportService {
                 Fee e = new Fee();
                 e.setApartment(aptEntities.get(ExcelImportPlanner.key(f.code())));
                 e.setPeriod(f.period()); e.setConcept(f.concept()); e.setAmount(f.amount()); e.setDueDate(f.due());
-                if (ExcelImportPlanner.INITIAL_CONCEPT.equals(f.concept())) e.setKind(com.condo.fee.FeeKind.OPENING);   // sin mora retroactiva
+                if (ExcelImportPlanner.INITIAL_CONCEPT.equals(f.concept())) { e.setKind(com.condo.fee.FeeKind.OPENING); e.setLateFeeApplies(false); }   // sin mora retroactiva
                 feeEntities.add(e);   // paidAmount = 0 y status = PENDING por defecto
             }
             fees.saveAll(feeEntities);
