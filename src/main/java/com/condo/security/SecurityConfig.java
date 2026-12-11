@@ -35,27 +35,31 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
-            // API stateless con Bearer: sin sesión => sin CSRF clásico. El único endpoint que usa cookie
-            // (refresh/logout) está protegido con SameSite=Strict + cabecera X-Requested-With obligatoria.
-            .csrf(c -> c.disable())
-            .cors(Customizer.withDefaults())
-            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .authorizeHttpRequests(a -> a
-                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/auth/login","/api/auth/platform/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
-                .requestMatchers("/actuator/health").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
-                // Separación estricta de mundos: la plataforma solo opera /api/platform; los usuarios de un
-               // condominio nunca llegan a /api/platform y la plataforma nunca lee datos de un condominio.
-                .requestMatchers("/api/platform/**").hasRole("PLATFORM_ADMIN")
-                .anyRequest().hasAnyRole("ADMIN", "TREASURER", "VIEWER"))
-            .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(jwtConverter())))
-            .addFilterAfter(new TenantFilter(), BearerTokenAuthenticationFilter.class)
-            .headers(h -> h
-                .contentSecurityPolicy(c -> c.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
-                .frameOptions(f -> f.deny())
-                .referrerPolicy(r -> r.policy(ReferrerPolicy.NO_REFERRER))
-                .httpStrictTransportSecurity(s -> s.includeSubDomains(true).maxAgeInSeconds(31536000)));
+                // API stateless con Bearer: sin sesión => sin CSRF clásico. El único endpoint que usa cookie
+                // (refresh/logout) está protegido con SameSite=Strict + cabecera X-Requested-With obligatoria.
+                .csrf(c -> c.disable())
+                .cors(Customizer.withDefaults())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(a -> a
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/platform/login", "/api/auth/refresh", "/api/auth/logout",
+                                "/api/auth/activate", "/api/auth/activation/check").permitAll()
+                        .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+                        // Separación estricta de mundos: la plataforma solo opera /api/platform; los usuarios de un
+                        // condominio nunca llegan a /api/platform y la plataforma nunca lee datos de un condominio.
+                        .requestMatchers("/api/platform/**").hasRole("PLATFORM_ADMIN")
+                        // El propietario solo llega a su portal y a cambiar su contraseña: el resto del API le queda vedado por la regla final.
+                        .requestMatchers("/api/portal/**").hasRole("OWNER")
+                        .requestMatchers("/api/account/**").hasAnyRole("ADMIN", "TREASURER", "VIEWER", "OWNER")
+                        .anyRequest().hasAnyRole("ADMIN", "TREASURER", "VIEWER"))
+                .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(jwtConverter())))
+                .addFilterAfter(new TenantFilter(), BearerTokenAuthenticationFilter.class)
+                .headers(h -> h
+                        .contentSecurityPolicy(c -> c.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
+                        .frameOptions(f -> f.deny())
+                        .referrerPolicy(r -> r.policy(ReferrerPolicy.NO_REFERRER))
+                        .httpStrictTransportSecurity(s -> s.includeSubDomains(true).maxAgeInSeconds(31536000)));
         return http.build();
     }
 

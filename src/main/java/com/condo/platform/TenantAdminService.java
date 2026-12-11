@@ -22,6 +22,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+
 /**
  * Gestión de condominios por el operador de la plataforma.
  * Sin @Transactional a nivel de clase: al operar sobre usuarios de un condominio se fija el tenant con
@@ -103,6 +104,7 @@ public class TenantAdminService {
 
     public UserResponse createUser(UUID tenantId, UserRequest r) {
         load(tenantId);
+        if (r.role() == com.condo.user.Role.OWNER) throw ApiException.business("Los accesos de propietarios se crean desde el condominio (Propietarios → Invitar al portal)");
         AppUser saved = TenantScope.run(tenantId, () -> {
             if (users.findByEmailIgnoreCase(r.email().trim()).isPresent()) throw ApiException.conflict("Ya existe un usuario con ese correo");
             return users.save(newUser(r.fullName(), r.email(), r.role(), r.password()));

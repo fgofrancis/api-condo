@@ -17,12 +17,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.stereotype.Service;
-
 /**
  * Deliberadamente SIN @Transactional a nivel de clase: el tenant debe quedar fijado en TenantContext
  * antes de que Hibernate abra la sesión que consulta usuarios (cada llamada a repositorio abre la suya).
  */
-@Slf4j // para poner msg de log
 @Service
 public class AuthService {
     private static final String GENERIC = "Credenciales inválidas o cuenta bloqueada temporalmente";
@@ -30,7 +28,6 @@ public class AuthService {
     private final SecureRandom random = new SecureRandom();
     private final TenantRepository tenants;
     private final UserRepository users;
-
     private final PlatformAdminRepository platformAdmins;
     private final RefreshTokenRepository refreshTokens;
     private final PasswordEncoder encoder;
@@ -39,89 +36,29 @@ public class AuthService {
     private final String dummyHash;
 
     public AuthService(TenantRepository tenants, UserRepository users, PlatformAdminRepository platformAdmins,
-                       RefreshTokenRepository refreshTokens, PasswordEncoder encoder, JwtEncoder jwtEncoder,
-                       SecurityProperties props) {
-        this.tenants = tenants; this.users = users; this.platformAdmins = platformAdmins;
-        this.refreshTokens = refreshTokens; this.encoder = encoder; this.jwtEncoder = jwtEncoder;
-        this.props = props; this.dummyHash = encoder.encode("dummy-password-for-timing");
+                       RefreshTokenRepository refreshTokens, PasswordEncoder encoder, JwtEncoder jwtEncoder, SecurityProperties props) {
+        this.tenants = tenants; this.users = users; this.platformAdmins = platformAdmins; this.refreshTokens = refreshTokens;
+        this.encoder = encoder; this.jwtEncoder = jwtEncoder; this.props = props;
+        this.dummyHash = encoder.encode("dummy-password-for-timing");
     }
 
     public record Session(AuthDtos.AuthResponse body, String refreshToken) {}
 
     // ---------------- Login de usuarios de un condominio ----------------
     public Session login(String tenantCode, String email, String password) {
-
-        log.info("Intento login tenantCode={} email={}",
-                tenantCode, email);
-
         Optional<Tenant> tenant = tenants.findByCodeIgnoreCase(tenantCode.trim()).filter(Tenant::isActive);
-
-        if (tenant.isEmpty()) {
-            log.warn("Tenant no encontrado o inactivo. tenantCode={}",
-                    tenantCode);
-
-            encoder.matches(password, dummyHash);
-            throw ApiException.unauthorized(GENERIC);
-        }
-
-        log.info("Tenant encontrado. id={} code={}",
-                tenant.get().getId(),
-                tenant.get().getCode());
-
+        if (tenant.isEmpty()) { encoder.matches(password, dummyHash); throw ApiException.unauthorized(GENERIC); }
         TenantContext.set(tenant.get().getId());
         try {
             AppUser user = users.findByEmailIgnoreCase(email.trim()).orElse(null);
-
-            log.info("Usuario encontrado={}", user != null);
-
-            if (user == null) {
-                log.warn(
-                        "Usuario no encontrado para tenant={} email={}",
-                        tenant.get().getCode(),
-                        email);
-
-                encoder.matches(password, dummyHash);
-                throw ApiException.unauthorized(GENERIC);
-            }
-
+            if (user == null) { encoder.matches(password, dummyHash); throw ApiException.unauthorized(GENERIC); }
             Instant now = Instant.now();
-            log.info(
-                    "Usuario={} enabled={} failedAttempts={} lockedUntil={}",
-                    user.getEmail(),
-                    user.isEnabled(),
-                    user.getFailedAttempts(),
-                    user.getLockedUntil());
-
             if (!user.isEnabled() || user.isLocked(now)) { encoder.matches(password, dummyHash); throw ApiException.unauthorized(GENERIC); }
-
             if (!encoder.matches(password, user.getPasswordHash())) {
                 user.registerFailure(props.maxFailedAttempts(), props.lockDuration(), now);
                 users.save(user);
                 throw ApiException.unauthorized(GENERIC);
             }
-//            boolean passwordMatch =
-//                    encoder.matches(
-//                            password,
-//                            user.getPasswordHash());
-//            log.info(
-//                    "Password match para {} = {}",
-//                    user.getEmail(),
-//                    passwordMatch);
-//            if (!passwordMatch) {
-//                log.warn(
-//                        "Password incorrecta para usuario={}",
-//                        user.getEmail());
-//
-//                user.registerFailure(
-//                        props.maxFailedAttempts(),
-//                        props.lockDuration(),
-//                        now);
-//
-//                users.save(user);
-//
-//                throw ApiException.unauthorized(GENERIC);
-//            }
-
             if (user.getFailedAttempts() > 0 || user.getLockedUntil() != null) { user.resetFailures(); users.save(user); }
             return issue(user, tenant.get());
         } finally {
@@ -146,18 +83,27 @@ public class AuthService {
 
     /** Rotación de refresh token con detección de reutilización: un token ya usado revoca toda la familia. */
     public Session refresh(String rawToken) {
-        if (rawToken == null || rawToken.isBlank()) throw ApiException.unauthorized("Sesión expirada");
-        RefreshToken rt = refreshTokens.findByTokenHash(hash(rawToken)).orElseThrow(() -> ApiException.unauthorized("Sesión expirada"));
+        if (rawToken == null || rawToken.isBlank()) throw ApiException.unauthorized(EXPIRED);
+        RefreshToken rt = refreshTokens.findByTokenHash(hash(rawToken)).orElseThrow(() -> ApiException.unauthorized(EXPIRED));
         if (rt.isRevoked()) {
             refreshTokens.revokeAllForUser(rt.getUserId());
-            throw ApiException.unauthorized("Sesión expirada");
+            throw ApiException.unauthorized(EXPIRED);
         }
-        if (rt.getExpiresAt().isBefore(Instant.now())) throw ApiException.unauthorized("Sesión expirada");
-        Tenant tenant = tenants.findById(rt.getTenantId()).filter(Tenant::isActive).orElseThrow(() -> ApiException.unauthorized("Sesión expirada"));
+        if (rt.getExpiresAt().isBefore(Instant.now())) throw ApiException.unauthorized(EXPIRED);
+
+        if (rt.isPlatform()) {
+            PlatformAdmin admin = platformAdmins.findById(rt.getUserId())
+                    .filter(a -> a.isEnabled() && !a.isLocked(Instant.now())).orElseThrow(() -> ApiException.unauthorized(EXPIRED));
+            rt.setRevoked(true);
+            refreshTokens.save(rt);
+            return issuePlatform(admin);
+        }
+
+        Tenant tenant = tenants.findById(rt.getTenantId()).filter(Tenant::isActive).orElseThrow(() -> ApiException.unauthorized(EXPIRED));
         TenantContext.set(rt.getTenantId());
         try {
             AppUser user = users.findOneById(rt.getUserId()).filter(u -> u.isEnabled() && !u.isLocked(Instant.now()))
-                    .orElseThrow(() -> ApiException.unauthorized("Sesión expirada"));
+                    .orElseThrow(() -> ApiException.unauthorized(EXPIRED));
             rt.setRevoked(true);
             refreshTokens.save(rt);
             return issue(user, tenant);
@@ -182,8 +128,8 @@ public class AuthService {
                 .claim("name", user.getFullName())
                 .claim("tenant_name", tenant.getName())
                 .claim("roles", List.of(user.getRole().name()))
+                .claims(c -> { if (user.getOwnerId() != null) c.put("owner_id", user.getOwnerId().toString()); })
                 .build();
-
         String refresh = newRefreshToken(user.getId(), tenant.getId(), false, now);
         var profile = new AuthDtos.Profile(user.getId(), user.getEmail(), user.getFullName(), user.getRole().name(), tenant.getName());
         return new Session(new AuthDtos.AuthResponse(sign(claims), props.accessTokenTtl().toSeconds(), profile), refresh);

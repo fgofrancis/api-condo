@@ -16,6 +16,10 @@ public class AppUser extends TenantEntity {
     private boolean enabled = true;
     @Column(name = "failed_attempts") private int failedAttempts;
     @Column(name = "locked_until") private Instant lockedUntil;
+    /** Solo para rol OWNER: la ficha de propietario a la que pertenece esta cuenta. */
+    @Column(name = "owner_id") private java.util.UUID ownerId;
+    /** false = invitado que todavía no definió su contraseña. */
+    private boolean activated = true;
 
     public boolean isLocked(Instant now) { return lockedUntil != null && now.isBefore(lockedUntil); }
     public void registerFailure(int max, Duration lock, Instant now) {
@@ -24,3 +28,4 @@ public class AppUser extends TenantEntity {
     }
     public void resetFailures() { failedAttempts = 0; lockedUntil = null; }
 }
+

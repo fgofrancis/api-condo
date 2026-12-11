@@ -43,6 +43,9 @@ public interface ApartmentRepository extends ScopedRepository<Apartment> {
     @Query("select a from Apartment a where a.id in :ids order by a.code")
     List<Apartment> findByIdsWithOwner(@Param("ids") java.util.Collection<UUID> ids);
 
+    @Query("select a from Apartment a where a.owner.id = :ownerId and a.active = true order by a.code")
+    List<Apartment> findActiveByOwner(@Param("ownerId") UUID ownerId);
+
     boolean existsByCodeIgnoreCase(String code);
     boolean existsByCodeIgnoreCaseAndIdNot(String code, UUID id);
     long countByActiveTrue();

@@ -15,6 +15,16 @@ public final class CurrentUser {
         JwtAuthenticationToken t = jwt();
         return t == null ? "system" : t.getToken().getClaimAsString("email");
     }
+    /** Ficha de propietario del usuario del portal (claim firmado "owner_id"); null si no es un propietario. */
+    public static UUID ownerId() {
+        JwtAuthenticationToken t = jwt();
+        String v = t == null ? null : t.getToken().getClaimAsString("owner_id");
+        return v == null ? null : UUID.fromString(v);
+    }
+    public static String tenantName() {
+        JwtAuthenticationToken t = jwt();
+        return t == null ? null : t.getToken().getClaimAsString("tenant_name");
+    }
     public static UUID id() {
         JwtAuthenticationToken t = jwt();
         return t == null ? null : UUID.fromString(t.getToken().getSubject());
